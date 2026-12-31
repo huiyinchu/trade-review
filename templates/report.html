@@ -36,6 +36,9 @@ table.agg td { padding:8px 4px; border-bottom:1px solid #f0e9da; font-weight:600
 .advice2 { margin-top:12px; background:#f4ecdd; border-radius:10px; padding:10px 14px; color:#7a5d1e; }
 code { background:#f0e9da; border-radius:6px; padding:1px 6px; }
 .disc { max-width:900px; margin:26px auto 0; color:#a09a8e; font-size:12.5px; text-align:center; }
+.topnav { max-width:900px; margin:0 auto 18px; display:flex; gap:10px; justify-content:flex-end; }
+.topnav a { background:#fff; color:#9a7b2d; border:2px solid #d4af37; border-radius:12px; padding:8px 22px; font-size:14px; font-weight:800; text-decoration:none; box-shadow:0 3px 10px rgba(90,70,30,.05); }
+.topnav a:hover { background:#fdf9ef; }
 .curvebox { background:#fff; border-radius:16px; border-top:5px solid #d4af37; padding:14px 18px 6px; margin:0 auto 22px; max-width:900px; box-shadow:0 4px 14px rgba(90,70,30,.07); }
 .curvebox h2 { color:#9a7b2d; font-size:17px; margin:0 0 4px 6px; }
 .curvestat { font-size:12.5px; color:#8a8375; margin:0 0 4px 8px; }
@@ -50,6 +53,8 @@ code { background:#f0e9da; border-radius:6px; padding:1px 6px; }
 <body>
 <h1>交易复盘评审报告</h1>
 <div class="range">{{ r.range }}{% if r.coverage.zt_days_fail %} · 盘面数据缺失: {{ r.coverage.zt_days_fail|join(',') }}(环境类规则未评){% endif %}</div>
+
+<div class="topnav"><a href="/">↩ 上传下一份交割单</a></div>
 
 {% set t = r.agg.total %}
 {% if t %}
