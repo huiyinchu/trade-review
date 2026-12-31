@@ -262,3 +262,100 @@ class MarketContext:
                 days.append(cur.strftime('%Y%m%d'))
             cur += datetime.timedelta(days=1)
         return days
+
+    # ---------------- 指数基准(超额收益) ----------------
+
+    def index_pct(self, d1, d2):
+        """上证指数区间涨跌幅(收盘口径)。失败→None, 调用方跳过即可。"""
+        cp = _cache_path('idx', 'sh000001')
+        series = None
+        if os.path.exists(cp):
+            try:
+                series = json.load(open(cp, encoding='utf-8'))
+            except Exception:
+                series = None
+        if series is None:
+            try:
+                import requests
+                u = ('https://quotes.sina.cn/cn/api/json_v2.php/CN_MarketDataService.getKLineData'
+                     '?symbol=sh000001&scale=240&ma=no&datalen=60')
+                j = requests.get(u, timeout=12,
+                                headers={'Referer': 'https://finance.sina.com.cn'}).json()
+                if isinstance(j, list) and j:
+                    series = {str(b.get('day', '')).replace('-', ''): float(b['close'])
+                              for b in j if b.get('close')}
+            except Exception:
+                series = None
+            if series:
+                json.dump(series, open(cp, 'w', encoding='utf-8'), ensure_ascii=False)
+        if not series:
+            return None
+        c1, c2 = series.get(d1), series.get(d2)
+        if not c1 or not c2:
+            return None
+        return round((c2 / c1 - 1) * 100, 2)
+
+    # ---------------- 个股5分钟线(分时买卖点图) ----------------
+
+    def minute_bars(self, code, d1, d2):
+        """{day: {'pre': 昨收, 'bars': [(hhmm, close), ...]}}; 失败→{}。
+        数据源: 腾讯m5 → 新浪scale=5 兜底; 按代码整体缓存(近800根≈16个交易日)。"""
+        cp = _cache_path('m5', code)
+        raw = None
+        if os.path.exists(cp):
+            try:
+                raw = json.load(open(cp, encoding='utf-8'))
+            except Exception:
+                raw = None
+        if raw is None:
+            for fn in (self._m5_tx, self._m5_sina):
+                try:
+                    raw = fn(code)
+                except Exception:
+                    raw = None
+                if raw:
+                    break
+            if raw:
+                raw.sort()
+                json.dump(raw, open(cp, 'w', encoding='utf-8'), ensure_ascii=False)
+        if not raw:
+            return {}
+        days = [b[0][:8] for b in raw if d1 <= b[0][:8] <= d2]
+        days = sorted(set(days))
+        if not days:
+            return {}
+        bars = self.bars(code, d1, d2)
+        out = {}
+        for d in days:
+            day_bars = [(b[0][8:12], float(b[1])) for b in raw if b[0][:8] == d]
+            pre = (bars.get(d) or {}).get('pre_close')
+            if day_bars and pre:
+                out[d] = {'pre': float(pre), 'bars': day_bars}
+        return out
+
+    def _m5_tx(self, code):
+        import requests
+        sym = ('sh' if code[0] == '6' else 'sz') + code
+        u = f'https://ifzq.gtimg.cn/appstock/app/kline/mkline?param={sym},m5,,800'
+        j = requests.get(u, timeout=15).json()
+        k = (j.get('data', {}).get(sym, {}) or {}).get('m5') or []
+        out = []
+        for b in k:
+            ts = ''.join(ch for ch in str(b[0]) if ch.isdigit())[:12]
+            if len(ts) == 12:
+                out.append((ts, float(b[2])))   # [ts, open, close, high, low, vol]
+        return out
+
+    def _m5_sina(self, code):
+        import requests
+        sym = ('sh' if code[0] == '6' else 'sz') + code
+        u = ('https://quotes.sina.cn/cn/api/json_v2.php/CN_MarketDataService.getKLineData'
+             f'?symbol={sym}&scale=5&ma=no&datalen=800')
+        j = requests.get(u, timeout=15,
+                         headers={'Referer': 'https://finance.sina.com.cn'}).json()
+        out = []
+        for b in (j if isinstance(j, list) else []):
+            ts = ''.join(ch for ch in str(b.get('day', '')) if ch.isdigit())[:12]
+            if len(ts) == 12:
+                out.append((ts, float(b['close'])))
+        return out

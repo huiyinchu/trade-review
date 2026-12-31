@@ -36,6 +36,15 @@ table.agg td { padding:8px 4px; border-bottom:1px solid #f0e9da; font-weight:600
 .advice2 { margin-top:12px; background:#f4ecdd; border-radius:10px; padding:10px 14px; color:#7a5d1e; }
 code { background:#f0e9da; border-radius:6px; padding:1px 6px; }
 .disc { max-width:900px; margin:26px auto 0; color:#a09a8e; font-size:12.5px; text-align:center; }
+.curvebox { background:#fff; border-radius:16px; border-top:5px solid #d4af37; padding:14px 18px 6px; margin:0 auto 22px; max-width:900px; box-shadow:0 4px 14px rgba(90,70,30,.07); }
+.curvebox h2 { color:#9a7b2d; font-size:17px; margin:0 0 4px 6px; }
+.curvestat { font-size:12.5px; color:#8a8375; margin:0 0 4px 8px; }
+.mini { margin-top:10px; }
+.pos { background:rgba(192,57,43,.1); color:#c0392b; border-radius:8px; padding:2px 10px; font-weight:700; font-size:13px; }
+.pos.lead { background:rgba(30,132,73,.12); color:#1e8449; }
+.export { display:block; margin:0 auto 8px; background:#fff; color:#9a7b2d; border:2px solid #d4af37; border-radius:12px; padding:10px 34px; font-size:15px; font-weight:800; cursor:pointer; max-width:900px; width:100%; }
+.export:hover { background:#fdf9ef; }
+#payload { display:none; }
 </style>
 </head>
 <body>
@@ -54,11 +63,22 @@ code { background:#f0e9da; border-radius:6px; padding:1px 6px; }
 </div>
 {% endif %}
 
+{% if r.curve_svg %}
+<div class="curvebox">
+  <h2>资金曲线<span style="font-weight:400;font-size:13px;color:#8a8375"> · 累计回合盈亏(百分点)</span></h2>
+  <div class="curvestat">最大回撤 {{ '%.1f'|format(r.curve.max_dd) }} 个百分点 · 最长连胜 {{ r.curve.wstreak }} 回合 · 最长连亏 {{ r.curve.lstreak }} 回合</div>
+  {{ r.curve_svg|safe }}
+</div>
+{% endif %}
+
+<button class="export" onclick="export_md()">导出交易日志 (.md)</button>
+
 {% for it in r.rounds %}
 {% set rd = it.round %}{% set m = it.meta %}
 <div class="card {{ 'openc' if it.type == 'open' }}">
   <div class="r1">{{ rd.name or '?' }} <code>{{ rd.code }}</code>
     {%- if m.boards %} · {{ m.boards }}{% endif %}
+    {%- if m.pos %} · <span class="pos {{ 'lead' if m.pos == '题材最高板' }}">{{ m.pos }}</span>{% endif %}
     {%- if m.theme %} · 题材 {{ m.theme }}{% endif %}</div>
   <div class="r2">
     <span class="mode">{{ m.mode }}</span>
@@ -70,6 +90,7 @@ code { background:#f0e9da; border-radius:6px; padding:1px 6px; }
     {%- if m.pnl_pct is not none %} <b class="{{ 'up' if m.pnl_pct > 0 else ('dn' if m.pnl_pct < 0 else 'flat') }}">{{ '%+.2f'|format(m.pnl_pct) }}%</b>{% endif %}
   </div>
   <div class="env">{{ m.env_line }}</div>
+  {% if it.chart_svg %}<div class="mini">{{ it.chart_svg|safe }}</div>{% endif %}
   {% for lv, txt, rule in it.verdicts %}
   <div class="v-{{ 'n' if lv == '·' else lv }}">{{ lv }} {{ txt }}{% if rule %} <span class="ref">[{{ rule }}]</span>{% endif %}</div>
   {% endfor %}
@@ -101,11 +122,71 @@ code { background:#f0e9da; border-radius:6px; padding:1px 6px; }
 {% endfor %}</table></div>
 {% endif %}
 
+{% if r.agg.cf %}
+<div class="block"><h2>反事实改进清单<span style="font-weight:400;font-size:13px;color:#8a8375"> · 剔除该形态后, 总均值会变成多少</span></h2>
+<table class="agg"><tr><th>负期望形态</th><th>笔数</th><th>该形态均值</th><th>剔除后总均值</th><th>改进</th></tr>
+{% for c in r.agg.cf %}
+<tr><td>{{ c.rule }}</td><td>{{ c.n }}</td><td class="dn">{{ '%+.2f'|format(c.avg) }}%</td>
+<td class="up">{{ '%+.2f'|format(c.avg_after) }}%</td><td class="up">{{ '%+.2f'|format(c.delta) }}pp</td></tr>
+{% endfor %}</table>
+<div class="advice2">这张表就是"下次直接跳过什么"的依据: 改进幅度最大的形态排最前。统计倾向性参考, 不构成投资建议。</div></div>
+{% endif %}
+
+{% if r.agg.hold_matrix %}
+<div class="block"><h2>打法 × 持仓天数</h2>
+<table class="agg"><tr><th>打法</th><th>1日</th><th>2日</th><th>3日</th><th>4日+</th></tr>
+{% for mode, hb in r.agg.hold_matrix.items() %}
+<tr><td>{{ mode }}</td>
+{% for b in ('1日','2日','3日','4日+') %}<td>{{ hb.get(b, 0) or '—' }}</td>{% endfor %}</tr>
+{% endfor %}</table>
+<div class="advice2">超短线口径: 打板/高开追应当集中住1日(T+1兑现), 2日以上占比高说明"拿成中线"。</div></div>
+{% endif %}
+
+{% if r.agg.profile %}
+{% set p = r.agg.profile %}
+<div class="block"><h2>交易行为画像<span style="font-weight:400;font-size:13px;color:#8a8375"> · {{ p.n }}个平仓回合</span></h2>
+<ul class="tops">
+  <li>出手时段: {% for k, n in p.times %}{{ k }} ×{{ n }}{% if not loop.last %} · {% endif %}{% endfor %}</li>
+  <li>平均持仓 {{ p.avg_hold if p.avg_hold is not none else '—' }} 个交易日 · 高位落袋率 {{ '%.0f'|format(p.pocket / p.n * 100) }}% · 卖飞 {{ p.sellfly }} 次 · 割地板 {{ p.floor }} 次</li>
+  <li>板位偏好: {% for k, n in p.boards %}{{ k }} ×{{ n }}{% if not loop.last %} · {% endif %}{% endfor %}</li>
+  {% if p.excess is not none %}<li>平均超额(对上证) <b class="{{ 'up' if p.excess > 0 else 'dn' }}">{{ '%+.2f'|format(p.excess) }}pp</b> —— 正=跑赢大盘, 负=不如空仓买指数</li>{% endif %}
+</ul></div>
+{% endif %}
+
 <div class="block"><h2>口径说明</h2>
 <div style="font-size:13px;color:#6f6962">
 盘面上下文(涨停家数/环境/行业排名/首停时间)来自公开行情接口(akshare 东财涨停池, 缺失时自动降级并在卡片标注)。
 规则阈值均为经验统计倾向, 可在 <code>trade_review/config.py</code> 修改。
 本工具输出为复盘参考, <b>不构成投资建议</b>。</div></div>
 <div class="disc">交割单复盘评审 · 本地处理, 数据不出本机{% if now %} · {{ now }}{% endif %}</div>
+<span id="payload">{{ r.export_json }}</span>
+<script>
+function export_md() {
+  const p = JSON.parse(document.getElementById('payload').textContent);
+  let md = ['# 交易复盘评审 · ' + (p.range || ''), ''];
+  const t = p.total;
+  if (t) md.push('| 回合 | 胜率 | 均值 | 中位 | 最好 | 最差 |', '|---|---|---|---|---|---|',
+    `| ${t.n} | ${t.rate.toFixed(0)}% | ${t.avg.toFixed(2)}% | ${t.mid.toFixed(2)}% | ${t.best.toFixed(1)}% | ${t.worst.toFixed(1)}% |`, '');
+  for (const r of p.rounds) {
+    let head = `${r.name || '?'}(${r.code}) ${r.mode || '?'} · ${r.buy_date || '?'}`;
+    if (r.type === 'open') head += ' → 未平仓';
+    else { head += ' → ' + (r.sell_date || '?'); if (r.pnl_pct !== null && r.pnl_pct !== undefined) head += ` **${r.pnl_pct.toFixed(2)}%**`; }
+    md.push('## ' + head);
+    const env = [r.env3, r.zt_n ? `涨停${r.zt_n}只` : null].filter(Boolean).join(' · ');
+    if (env) md.push('- 环境: ' + env);
+    if (r.boards) md.push('- 板位: ' + r.boards + (r.pos ? ' · ' + r.pos : ''));
+    for (const [lv, txt, rule] of (r.verdicts || [])) md.push(`- ${lv} ${txt}${rule ? '[' + rule + ']' : ''}`);
+    if (r.advice) md.push('> ' + r.advice);
+    md.push('');
+  }
+  md.push('---', '评审为统计倾向性参考, 不构成投资建议 · trade-review');
+  const blob = new Blob([md.join('\n')], {type: 'text/markdown'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = '交易复盘评审日志.md';
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+</script>
 </body>
 </html>

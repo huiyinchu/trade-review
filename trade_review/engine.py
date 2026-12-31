@@ -45,6 +45,16 @@ def review_round(r, ctx: MarketContext, open_mode=False):
             rk = day['ind_rank'].get(in_pool.get('industry'))
             if rk:
                 meta['theme'] = f"{in_pool['industry']}(当日行业涨停排名第{rk[0]}·{rk[1]}只)"
+        # 龙头/跟风: 同行业涨停池内的板数对比
+        if in_pool.get('industry') and day.get('pool'):
+            ind_max = max((pv.get('boards', 0) for pv in day['pool'].values()
+                           if pv.get('industry') == in_pool.get('industry')), default=0)
+            if ind_max and in_pool['boards'] < ind_max:
+                meta['pos'] = f"跟风(行业最高{ind_max}板)"
+                v.append(('⚠', '同行业最高%s板, 本票%s: 跟风位, 溢价次序排在龙头之后' % (ind_max, meta['boards']), '龙头/跟风'))
+            elif ind_max >= 2 and in_pool['boards'] >= ind_max:
+                meta['pos'] = '题材最高板'
+                v.append(('✓', '同行业最高%s板: 龙头位置, 溢价与容错优先级最高' % in_pool['boards'], '龙头/跟风'))
     if bar and bar.get('pre_close'):
         meta['buy_prem'] = round((r['buy_price'] / bar['pre_close'] - 1) * 100, 1)
     meta['mode'] = classify_mode(code, r['buy_price'], bar)
@@ -95,6 +105,8 @@ def review_round(r, ctx: MarketContext, open_mode=False):
                 v.append(('⚠', '卖在当日最低2%以内(割在地板)', '割地板'))
         if hold >= config.MAX_HOLD_DAYS:
             v.append(('⚠', '持仓%d个交易日: 超出超短线典型周期' % hold, '持仓周期'))
+        if meta['mode'] == '打板' and hold > config.PAIBAN_HOLD_DAYS:
+            v.append(('⚠', '打板形态持了%d日: 排板赌的就是次日(T+1)溢价, 隔日不兑现周期已变形', '持仓纪律'))
         day_b = ctx.day_ctx(bd)
         day_s = ctx.day_ctx(sd)
         order = {'冷': 0, '温': 1, '热': 2}
@@ -102,6 +114,17 @@ def review_round(r, ctx: MarketContext, open_mode=False):
                 and day_b.get('env3') != day_s.get('env3')):
             if order.get(day_s.get('env3'), 1) < order.get(day_b.get('env3'), 1):
                 v.append(('·', '持仓期环境降档(%s→%s), 兑现合理' % (day_b['env3'], day_s['env3']), '环境降档'))
+        # 超额基准: 同期上证
+        idx_fn = getattr(ctx, 'index_pct', None)
+        if idx_fn and r.get('pnl_pct') is not None:
+            try:
+                idx = idx_fn(bd, sd)
+            except Exception:
+                idx = None
+            if idx is not None:
+                exc = round(r['pnl_pct'] - idx, 2)
+                meta['index_pct'], meta['excess'] = idx, exc
+                v.append(('·', '同期上证 %+.1f%% · 本回合超额 %+.1f%%' % (idx, exc), '超额基准'))
     if r.get('warn'):
         v.append(('⚠', r['warn'], '数据'))
     meta['pnl_pct'] = r.get('pnl_pct')
@@ -170,7 +193,132 @@ def aggregate(items):
     return {'total': agg,
             'by_mode': _by_group(items, lambda it: it['meta'].get('mode') or '未知'),
             'by_env': _by_group(items, lambda it: it['meta'].get('env3') or '?'),
-            'flags': sorted(flag.items(), key=lambda kv: -kv[1])[:5]}
+            'flags': sorted(flag.items(), key=lambda kv: -kv[1])[:5],
+            'cf': _counterfactual(closed),
+            'hold_matrix': _hold_matrix(closed),
+            'profile': _profile(items)}
+
+
+def _counterfactual(closed):
+    """反事实改进清单: 剔除某✗形态后总均值会变成多少(只列剔除后变好的)。"""
+    if not closed:
+        return []
+    total = [i['meta']['pnl_pct'] for i in closed]
+    avg0 = sum(total) / len(total)
+    by_rule = {}
+    for it in closed:
+        for lv, txt, rule in it['verdicts']:
+            if lv == '✗':
+                by_rule.setdefault(rule or txt[:16], []).append(it)
+    out = []
+    for rule, its in by_rule.items():
+        keep = [i for i in closed if i not in its]
+        if not keep or len(keep) == len(closed):
+            continue
+        flagged = [i['meta']['pnl_pct'] for i in its]
+        rest = [i['meta']['pnl_pct'] for i in keep]
+        avg_after = sum(rest) / len(rest)
+        if avg_after > avg0:
+            out.append({'rule': rule, 'n': len(its),
+                        'avg': sum(flagged) / len(flagged),
+                        'avg_after': avg_after, 'delta': avg_after - avg0})
+    out.sort(key=lambda x: -x['delta'])
+    return out
+
+
+def _hold_matrix(closed):
+    """打法×持仓天数矩阵: {mode: {'1日': n, ...}}。"""
+    def bucket(h):
+        if h is None:
+            return '?'
+        if h <= 1:
+            return '1日'
+        if h == 2:
+            return '2日'
+        if h == 3:
+            return '3日'
+        return '4日+'
+    out = {}
+    for it in closed:
+        m = it['meta'].get('mode') or '未知'
+        out.setdefault(m, {})
+        b = bucket(it['meta'].get('hold'))
+        out[m][b] = out[m].get(b, 0) + 1
+    return out
+
+
+def _time_bucket(t):
+    t = str(t or '').replace(':', '')
+    if not t or len(t) < 4:
+        return '未知'
+    n = int(t[:4])
+    if n <= 926:
+        return '集合竞价'
+    if n <= 1000:
+        return '09:30-10:00'
+    if n <= 1130:
+        return '10:00-11:30'
+    if n <= 1430:
+        return '13:00-14:30'
+    return '14:30-15:00'
+
+
+def _profile(items):
+    """交易行为画像: 出手时段/纪律执行/板位偏好/超额能力。"""
+    closed = [i for i in items if i['type'] == 'closed' and i['meta'].get('pnl_pct') is not None]
+    if not closed:
+        return None
+    times, boards = {}, {}
+    rules_cnt = {}
+    holds, excess = [], []
+    for it in items:
+        tb = _time_bucket(it['round'].get('buy_time'))
+        if it['type'] == 'closed':
+            times[tb] = times.get(tb, 0) + 1
+            b = str(it['meta'].get('boards') or '')
+            if b:
+                boards[b] = boards.get(b, 0) + 1
+            if it['meta'].get('hold') is not None:
+                holds.append(it['meta']['hold'])
+            if it['meta'].get('excess') is not None:
+                excess.append(it['meta']['excess'])
+        for lv, txt, rule in it['verdicts']:
+            if rule in ('卖飞', '割地板', '高位落袋'):
+                rules_cnt[rule] = rules_cnt.get(rule, 0) + 1
+    n = len(closed)
+    return {
+        'n': n,
+        'times': sorted(times.items(), key=lambda kv: -kv[1]),
+        'avg_hold': round(sum(holds) / len(holds), 1) if holds else None,
+        'sellfly': rules_cnt.get('卖飞', 0), 'floor': rules_cnt.get('割地板', 0),
+        'pocket': rules_cnt.get('高位落袋', 0),
+        'boards': sorted(boards.items(), key=lambda kv: -kv[1]),
+        'excess': round(sum(excess) / len(excess), 2) if excess else None,
+    }
+
+
+def build_curve(items):
+    """资金曲线(按平仓日累计回合盈亏, 单位: 百分点)。
+    → {'pts': [(序号, 累计, 日期)], 'max_dd': 最大回撤, 'wstreak': 最大连胜, 'lstreak': 最大连亏} 或 None。"""
+    closed = [i for i in items if i['type'] == 'closed' and i['meta'].get('pnl_pct') is not None]
+    closed.sort(key=lambda it: (it['round'].get('sell_date') or '99999999',))
+    if len(closed) < 2:
+        return None
+    pts, cum = [], 0.0
+    peak, max_dd = 0.0, 0.0
+    w = l = ws = ls = 0
+    for i, it in enumerate(closed):
+        p = it['meta']['pnl_pct']
+        cum += p
+        pts.append((i, round(cum, 2), it['round'].get('sell_date') or '?'))
+        peak = max(peak, cum)
+        max_dd = max(max_dd, peak - cum)
+        if p > 0:
+            w, l = w + 1, 0
+        elif p < 0:
+            l, w = l + 1, 0
+        ws, ls = max(ws, w), max(ls, l)
+    return {'pts': pts, 'max_dd': round(max_dd, 2), 'wstreak': ws, 'lstreak': ls}
 
 
 def env_line_of(meta, day):

@@ -15,9 +15,11 @@
 from .parser import parse_fills
 from .pairing import pair_rounds
 from .context import MarketContext
-from .engine import review_all, aggregate
+from .engine import review_all, aggregate, build_curve
+from .chart import curve_svg, round_chart_svg
+from .export import to_payload
 
-__version__ = '0.1.0'
+__version__ = '0.2.0'
 
 
 def analyze_file(path, d1=None, d2=None):
@@ -31,10 +33,21 @@ def analyze_file(path, d1=None, d2=None):
     ctx = MarketContext()
     items = review_all(rounds, opens, ctx)
     agg = aggregate(items)
+    curve = build_curve(items)
+    for it in items:
+        try:
+            it['chart_svg'] = round_chart_svg(it['round'], it['meta'], ctx)
+        except Exception:
+            it['chart_svg'] = ''
+    payload = to_payload({'range': None, 'agg': agg, 'rounds': items})
     days = sorted({f['date'] for f in fills})
     range_str = '%s-%s-%s ~ %s-%s-%s · 成交%d笔 · 平仓%d回合 · 未平仓%d' % (
         days[0][:4], days[0][4:6], days[0][6:],
         days[-1][:4], days[-1][4:6], days[-1][6:],
         len(fills), len(rounds), len(opens))
+    payload['range'] = range_str
+    import json as _json
     return {'rounds': items, 'agg': agg, 'range': range_str, 'source': source,
+            'curve': curve, 'curve_svg': curve_svg(curve),
+            'export_json': _json.dumps(payload, ensure_ascii=False),
             'coverage': {'zt_days_ok': ctx.ok_zt, 'zt_days_fail': sorted(set(ctx.fail_days))}}

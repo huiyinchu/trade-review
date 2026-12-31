@@ -76,11 +76,13 @@ def parse_fills(path):
     source = 'ths'
     if any('业务名称' in c for c in cols0):
         source = 'ths'
+    elif any('买卖' in c for c in cols0):
+        source = 'tdx'
     elif any('操作' in c for c in cols0):
         source = 'east'
     fills = []
     for r in rows:
-        biz = _g(r, '业务名称', '业务', '操作', '摘要')
+        biz = _g(r, '业务名称', '业务', '操作', '摘要', '买卖', '方向', '交易类型')
         if not biz or any(s in biz for s in SKIP_BIZ):
             continue
         side = None

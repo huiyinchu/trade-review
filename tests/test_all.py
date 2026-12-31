@@ -123,9 +123,74 @@ def test_classify():
     print('test_classify OK')
 
 
+
+
+
+def test_samples_consistency():
+    """三份券商样例(同花顺/东财/通达信)应解析出同一组回合。"""
+    from trade_review.parser import parse_fills
+    from trade_review.pairing import pair_rounds
+    here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    ref = None
+    for name, src_expect in (('sample_ths.csv', 'ths'), ('sample_dfcf.csv', 'east'), ('sample_tdx.csv', 'tdx')):
+        p = os.path.join(here, 'samples', name)
+        fills, src = parse_fills(p)
+        rounds, opens = pair_rounds(fills)
+        got = ([round(r['pnl_pct'], 2) for r in rounds], len(opens))
+        assert src == src_expect, '%s 源识别错: %s' % (name, src)
+        assert len(fills) == 10 and len(rounds) == 5 and len(opens) == 1, '%s: %d/%d/%d' % (name, len(fills), len(rounds), len(opens))
+        if ref is None:
+            ref = got
+        else:
+            assert got == ref, '%s 回合与同花顺样例不一致' % name
+    print('test_samples_consistency OK')
+
+
+def test_counterfactual_curve_profile():
+    """✗形态剔除改进 + 资金曲线 + 行为画像(离线FakeCtx)。"""
+    from trade_review.engine import build_curve
+    ctx = FakeCtx()
+    r_neg = {'code': '002268', 'name': '电科网安', 'buy_date': '20261229', 'buy_time': '094501',
+             'sell_date': '20261230', 'buy_price': 29.86, 'sell_price': 28.50,
+             'qty': 100, 'biz': '证券买入', 'pnl_pct': -4.56}
+    r_pos = {'code': '002268', 'name': '电科网安', 'buy_date': '20261229', 'buy_time': '094501',
+             'sell_date': '20261230', 'buy_price': 28.50, 'sell_price': 30.50,
+             'qty': 100, 'biz': '证券买入', 'pnl_pct': 7.02}
+    items = review_all([r_neg, r_pos], [], ctx)
+    assert '高开追' in [x[2] for x in items[0]['verdicts']]   # 29.86/28.38=+5.2%
+    agg = aggregate(items)
+    cf = agg['cf']
+    assert cf and cf[0]['rule'] == '高开追' and cf[0]['n'] == 1
+    assert cf[0]['delta'] > 0 and abs(cf[0]['avg_after'] - 7.02) < 0.01   # 剔除后只剩正收益回合
+    p = agg['profile']
+    assert p['n'] == 2 and p['boards'] == [('2板', 2)]
+    assert agg['hold_matrix']['高开追']['1日'] == 1
+    curve = build_curve(items)
+    assert len(curve['pts']) == 2 and curve['lstreak'] == 1
+    print('test_counterfactual_curve_profile OK')
+
+
+def test_export_markdown():
+    from trade_review.export import to_payload, to_markdown
+    ctx = FakeCtx()
+    r = {'code': '002268', 'name': '电科网安', 'buy_date': '20261229', 'buy_time': '094501',
+         'sell_date': '20261230', 'buy_price': 29.86, 'sell_price': 31.38,
+         'qty': 100, 'biz': '证券买入', 'pnl_pct': 5.09}
+    items = review_all([r], [], ctx)
+    payload = to_payload({'range': '测试区间', 'agg': aggregate(items), 'rounds': items})
+    md = to_markdown(payload)
+    assert '测试区间' in md and '## 电科网安' in md and '不构成投资建议' in md
+    import json
+    json.dumps(payload, ensure_ascii=False)   # 载荷必须可序列化
+    print('test_export_markdown OK')
+
+
 if __name__ == '__main__':
     test_parse()
     test_pair()
     test_classify()
     test_engine_offline()
+    test_samples_consistency()
+    test_counterfactual_curve_profile()
+    test_export_markdown()
     print('\n全部测试通过(离线)')
