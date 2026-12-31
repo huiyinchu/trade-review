@@ -45,7 +45,7 @@ def pair_rounds(fills):
                                    'buy_price': None, 'sell_price': f['price'],
                                    'qty': left, 'biz': f.get('biz', ''), 'fee': f.get('fee', 0),
                                    'pnl_pct': None,
-                                   'warn': '卖出无对应买入(分红送转/跨区间持仓)'})
+                                   'warn': '卖出记录找不到对应的买入(可能是分红送股、或买入在导出范围之外)'})
         for b in buys:
             if b['qty'] > 1e-6:
                 opens.append({'code': code, 'name': b.get('name', ''),

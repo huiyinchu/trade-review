@@ -51,43 +51,71 @@ def review_round(r, ctx: MarketContext, open_mode=False):
                            if pv.get('industry') == in_pool.get('industry')), default=0)
             if ind_max and in_pool['boards'] < ind_max:
                 meta['pos'] = f"跟风(行业最高{ind_max}板)"
-                v.append(('⚠', '同行业最高%s板, 本票%s: 跟风位, 溢价次序排在龙头之后' % (ind_max, meta['boards']), '龙头/跟风'))
+                v.append(('⚠', '这只票不是行业里板数最高的(行业最高%s板, 本票%s)。同题材里龙头先吃肉, 跟风的排在后面喝汤, 次日溢价轮到它时往往已经凉了(跟风位)' % (ind_max, meta['boards']), '龙头/跟风'))
             elif ind_max >= 2 and in_pool['boards'] >= ind_max:
                 meta['pos'] = '题材最高板'
-                v.append(('✓', '同行业最高%s板: 龙头位置, 溢价与容错优先级最高' % in_pool['boards'], '龙头/跟风'))
+                v.append(('✓', '这只票就是行业内板数最高的(%s板), 是该题材的龙头。龙头最先享受溢价、容错也最高——即使买错位置, 龙头通常也给体面的出局价(龙头位)' % in_pool['boards'], '龙头/跟风'))
     if bar and bar.get('pre_close'):
         meta['buy_prem'] = round((r['buy_price'] / bar['pre_close'] - 1) * 100, 1)
     meta['mode'] = classify_mode(code, r['buy_price'], bar)
 
+    # ---- 龙头确认: 不在今日池(半路/低吸买), 但同题材梯队在推进且本票近期是核心 ----
+    if not in_pool and day.get('pool') and day['zt_n']:
+        ind_n = {}
+        for pv in day['pool'].values():
+            if pv.get('industry'):
+                ind_n[pv['industry']] = ind_n.get(pv['industry'], 0) + 1
+        recent = None
+        fn = getattr(ctx, 'in_pool_recent', None)
+        if fn:
+            try:
+                recent = fn(code, bd, lookback=14)
+            except Exception:
+                recent = None
+        if recent and meta['mode'] in ('半路', '低吸', '打板'):
+            # 近10日板过的行业 = 本票的题材
+            rday, rboards = recent
+            rpool = ctx.zt_pool(rday) or {}
+            my_ind = (rpool.get(code) or {}).get('industry')
+            if my_ind and ind_n.get(my_ind, 0) >= 2:
+                # 该题材今日仍在推进(≥2只涨停), 本票是近期核心 → 龙头确认
+                pushing = sum(1 for pv in day['pool'].values()
+                              if pv.get('industry') == my_ind)
+                meta['pos'] = '龙头确认'
+                meta['mode'] = '龙头确认'
+                v.append(('✓', '题材确认单: 这票%s板过(%d板), 是%s题材的核心; 今天该题材又有%d只涨停, '
+                               '题材还在主升。这种"低位板确认题材后, 买回高位核心"是龙头买法, 不属于跟风' % (
+                                   rday[4:6] + '/' + rday[6:], rboards, my_ind, pushing), '龙头确认'))
+
     # ---- 入场规则 ----
     bt = str(r.get('buy_time') or '')
     if bt and bt <= config.AUCTION_END:
-        v.append(('·', '9:25 集合竞价成交: 出手价=开盘价, 隔夜风险在竞价定型一刻已锁定', '竞价单'))
+        v.append(('·', '集合竞价成交: 你的买入价就是开盘价。开盘价是全市场一起定出来的——你昨晚预期的利好或利空, 都已经反映在这个价格里了', '竞价单'))
     if meta['mode'] == '打板':
         t20 = code[:3] in ('300', '301', '688', '689')
         if t20:
-            v.append(('⚠', '20cm排板单: 经验口径仅当日涨停≥%d只的高潮日为正, 其余为负' % config.ENV_EXTREME, '20cm排板'))
+            v.append(('⚠', '20cm排板单(20%%涨停幅度的票排单等成交): 历史统计只有市场极度火热的日子(当日涨停≥%d只)才赚钱, 平常日子是亏钱的' % config.ENV_EXTREME, '20cm排板'))
             if day.get('zt_n') and day['zt_n'] < config.ENV_EXTREME:
-                v.append(('✗', '当日涨停%d只(<%d), 非高潮日20cm排板为负期望' % (day['zt_n'], config.ENV_EXTREME), '20cm排板'))
+                v.append(('✗', '今天只有%d只涨停(高潮日的标准是≥%d只): 市场不够热, 这个日子排20cm板, 历史上平均是亏的' % (day['zt_n'], config.ENV_EXTREME), '20cm排板'))
         else:
-            v.append(('⚠', '10cm打板: 期望≈封住率×次日溢价, 属高风险动作, 需同线确认(龙头先封/题材共振)', '打板'))
+            v.append(('⚠', '10cm打板(在涨停价上排队买入): 赚钱=封住不炸×第二天有人高位接。两环缺一就亏, 是高风险动作——要看到龙头先封、同题材一起动再动手', '打板'))
     prem = meta.get('buy_prem')
-    if prem is not None and prem >= config.AVOID_OPEN_PREM:
-        v.append(('✗', '高开≥%g%%追入(+%.1f%%): 长期统计负期望, 同类回避' % (config.AVOID_OPEN_PREM, prem), '高开追'))
+    if prem is not None and prem >= config.AVOID_OPEN_PREM and meta.get('pos') != '龙头确认':
+        v.append(('✗', '开盘高开%+.1f%%时追进去: 高开超过%g%%再追入, 历史统计平均是亏钱的。要么早信(在低位买), 要么不追(让它涨完, 你不缺这一只)' % (config.AVOID_OPEN_PREM, prem), '高开追'))
     if prem is not None and prem <= config.DEEP_WATER:
-        v.append(('⚠', '深水买入(+%.1f%%): 未确认进场, 长期胜率偏低' % prem, '深水低吸'))
+        v.append(('⚠', '水下买入(%.1f%%): 买的时候这只票还在下跌、没止跌, 等于在接下落的刀。跌没到底就先买, 胜率长期偏低' % prem, '深水低吸'))
     if meta.get('seal_time') and meta['seal_time'] >= config.LATE_SEAL_TIME:
-        v.append(('⚠', '当日板首次封板%s(尾盘板): 尾盘板次日普遍回落, 早板才保真' % meta['seal_time'], '尾盘板'))
+        v.append(('⚠', '尾盘才封板(%s): 收盘前最后一小时封的板, 次日大概率回落还债。越早封的板越真, 越晚封的越可疑(尾盘偷袭板)' % meta['seal_time'], '尾盘板'))
     if day.get('zt_n') is not None:
         if day['zt_n'] <= 53:
-            v.append(('⚠', '冰点日(%d只涨停)追买: 冷日追击/接力为长期最差档' % day['zt_n'], '冰点日'))
+            v.append(('⚠', '冰点日买入: 今天全市场只有%d只涨停, 是情绪冰点。冰点日还去追票/接力, 是历史上效果最差的一种操作' % day['zt_n'], '冰点日'))
         do, dont = config.ENV_ADVICE.get(day.get('env3'), ('', ''))
         if do:
-            v.append(('·', '当日环境%s(%d只涨停): %s | %s' % (day.get('env3'), day['zt_n'], do, dont), '环境档'))
+            v.append(('·', '今天市场情绪%s(涨停%d只)。%s。%s' % (day.get('env3'), day['zt_n'], do, dont), '环境档'))
     if code[:3] in ('300', '301', '688', '689') and meta.get('boards') == '首板':
-        v.append(('·', '20cm首板: 经验上次日利润集中在盘中冲高, 冲高即卖优于拿收盘', '20cm首板'))
+        v.append(('·', '20cm首板: 经验上第二天的利润主要出现在盘中冲高的那一段——冲高就卖, 比拿到收盘平均赚得多', '20cm首板'))
     if bar and bar.get('close') and r['buy_price'] and bar['close'] < r['buy_price']:
-        v.append(('⚠', '买入当日收盘低于买价: 当日即浮亏, 属未确认进场', '当日浮亏'))
+        v.append(('⚠', '买进当天就套住(收盘价低于你的买价): 说明买点当天就被证明偏早了, 市场没认可你买的这个位置', '当日浮亏'))
 
     # ---- 出场规则 ----
     if not open_mode and sd:
@@ -98,22 +126,22 @@ def review_round(r, ctx: MarketContext, open_mode=False):
             lim_s = limit_price(bar_s['pre_close'], code)
             hi, lo, sp = bar_s.get('high'), bar_s.get('low'), r['sell_price']
             if hi and bar_s.get('close') and bar_s['close'] >= lim_s - 0.005 and sp < lim_s - 0.005:
-                v.append(('⚠', '卖飞: 卖出当日封死涨停而未卖在板上', '卖飞'))
+                v.append(('⚠', '卖飞: 这票后来涨停封死到收盘, 但你在涨停前就卖了——少赚了从卖价到涨停价的一段', '卖飞'))
             if hi and sp >= hi * 0.98:
-                v.append(('✓', '卖在当日最高2%以内, 落袋纪律好', '高位落袋'))
+                v.append(('✓', '卖得漂亮: 卖在当日最高价的2%以内, 基本卖在了顶部区域, 兑现纪律执行得好', '高位落袋'))
             if lo and sp <= lo * 1.02:
-                v.append(('⚠', '卖在当日最低2%以内(割在地板)', '割地板'))
+                v.append(('⚠', '割在地板: 卖在当日最低价2%以内, 卖在了最不该卖的位置——通常是不忍了才卖, 正好卖在反弹前', '割地板'))
         if hold >= config.MAX_HOLD_DAYS:
-            v.append(('⚠', '持仓%d个交易日: 超出超短线典型周期' % hold, '持仓周期'))
+            v.append(('⚠', '拿了%d个交易日: 超短线一般1-3天了结, 拿久了就变成了"被套后装死", 不再是原来的打法' % hold, '持仓周期'))
         if meta['mode'] == '打板' and hold > config.PAIBAN_HOLD_DAYS:
-            v.append(('⚠', '打板形态持了%d日: 排板赌的就是次日(T+1)溢价, 隔日不兑现周期已变形', '持仓纪律'))
+            v.append(('⚠', '打板却拿了%d日: 打板赌的就是第二天有人出更高价来接。拿到后天还没走, 赌的东西已经变了——这已经不是打板, 是硬扛', '持仓纪律'))
         day_b = ctx.day_ctx(bd)
         day_s = ctx.day_ctx(sd)
         order = {'冷': 0, '温': 1, '热': 2}
         if (not day_b.get('degraded') and not day_s.get('degraded')
                 and day_b.get('env3') != day_s.get('env3')):
             if order.get(day_s.get('env3'), 1) < order.get(day_b.get('env3'), 1):
-                v.append(('·', '持仓期环境降档(%s→%s), 兑现合理' % (day_b['env3'], day_s['env3']), '环境降档'))
+                v.append(('·', '持有期间市场情绪从%s降到%s: 趁环境变差之前卖掉, 是对的' % (day_b['env3'], day_s['env3']), '环境降档'))
         # 超额基准: 同期上证
         idx_fn = getattr(ctx, 'index_pct', None)
         if idx_fn and r.get('pnl_pct') is not None:
@@ -124,7 +152,8 @@ def review_round(r, ctx: MarketContext, open_mode=False):
             if idx is not None:
                 exc = round(r['pnl_pct'] - idx, 2)
                 meta['index_pct'], meta['excess'] = idx, exc
-                v.append(('·', '同期上证 %+.1f%% · 本回合超额 %+.1f%%' % (idx, exc), '超额基准'))
+                word = '跑赢' if exc > 0 else ('跑输' if exc < 0 else '持平')
+                v.append(('·', '同期上证指数 %+.1f%%, 这笔%s大盘%.1f个百分点(超额收益)' % (idx, word, abs(exc)), '超额基准'))
     if r.get('warn'):
         v.append(('⚠', r['warn'], '数据'))
     meta['pnl_pct'] = r.get('pnl_pct')
@@ -149,16 +178,16 @@ def review_all(rounds, opens, ctx: MarketContext):
 
 def advice_for(verdicts, meta, open_mode):
     if open_mode:
-        return '未平仓: 环境降档或跌破买入逻辑位先减半, 剩余按持有条件跟踪。'
+        return '还没卖: 如果市场情绪转差, 或者跌破你买它的理由(比如题材退潮), 先卖一半, 剩下的看情况。'
     lv = [x[0] for x in verdicts]
     if '✗' in lv:
-        return '该笔进在统计负期望形态上——同类形态下次直接跳过。'
+        return '这笔记在了历史上平均亏钱的买法上——下次看到同样的走法, 直接跳过别买。'
     pnl = meta.get('pnl_pct')
     if pnl is not None and pnl >= 3:
-        return '结构正确+落袋完成: 可复制该形态。'
+        return '买法对+卖得对: 这是能重复的操作, 记住这笔的样貌。'
     if pnl is not None and pnl <= -3:
-        return '亏损单: 对照上方✗/⚠项区分形态问题与环境问题, 同形态下次降一档仓位。'
-    return '中性: 无明显违规形态。'
+        return '亏钱单: 对照上面的✗/⚠分清是买法错了还是当天行情差。买法错→下次别买; 行情差→买法没问题, 下次同样情况少买点。'
+    return '中性: 没有明显踩坑的买法。'
 
 
 def _by_group(items, keyfn):

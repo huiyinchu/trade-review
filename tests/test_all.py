@@ -170,6 +170,29 @@ def test_counterfactual_curve_profile():
     print('test_counterfactual_curve_profile OK')
 
 
+def test_text_format_20cm():
+    """20cm打板文案必须能正常格式化(12/31线上事故: '20%涨停'里的%被当格式符)。"""
+    class Ctx20(FakeCtx):
+        def day_ctx(self, day):
+            d = super().day_ctx(day)
+            d = dict(d)
+            d['zt_n'] = 100   # 低于108 → 触发非高潮日✗文本
+            return d
+        def stock_day(self, code, day, d1=None, d2=None):
+            bars = {
+                '20261230': {'open': 32.38, 'high': 32.39, 'low': 31.67, 'close': 32.39, 'pre_close': 26.99},
+                '20261231': {'open': 34.0, 'high': 34.0, 'low': 32.5, 'close': 33.0, 'pre_close': 32.39},
+            }
+            return bars.get(day)
+    r = {'code': '300779', 'name': '惠城环保', 'buy_date': '20261230', 'buy_time': '093300',
+         'sell_date': '20261231', 'buy_price': 32.39, 'sell_price': 33.0,
+         'qty': 100, 'biz': '证券买入', 'pnl_pct': 1.89}
+    items = review_all([r], [], Ctx20())   # 不炸即过
+    rules = [x[2] for x in items[0]['verdicts']]
+    assert '20cm排板' in rules
+    print('test_text_format_20cm OK')
+
+
 def test_export_markdown():
     from trade_review.export import to_payload, to_markdown
     ctx = FakeCtx()
@@ -192,5 +215,6 @@ if __name__ == '__main__':
     test_engine_offline()
     test_samples_consistency()
     test_counterfactual_curve_profile()
+    test_text_format_20cm()
     test_export_markdown()
     print('\n全部测试通过(离线)')

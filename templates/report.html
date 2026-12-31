@@ -83,8 +83,8 @@ code { background:#f0e9da; border-radius:6px; padding:1px 6px; }
 
 {% if r.curve_svg %}
 <div class="curvebox">
-  <h2>资金曲线<span style="font-weight:400;font-size:13px;color:#8a8375"> · 累计回合盈亏(百分点)</span></h2>
-  <div class="curvestat">最大回撤 {{ '%.1f'|format(r.curve.max_dd) }} 个百分点 · 最长连胜 {{ r.curve.wstreak }} 回合 · 最长连亏 {{ r.curve.lstreak }} 回合</div>
+  <h2>资金曲线<span style="font-weight:400;font-size:13px;color:#8a8375"> · 一笔一笔累计下来的总成绩(不是金额, 是累计涨跌百分点)</span></h2>
+  <div class="curvestat">最深一段回撤 {{ '%.1f'|format(r.curve.max_dd) }} 个百分点 · 最长连胜 {{ r.curve.wstreak }} 回合 · 最长连亏 {{ r.curve.lstreak }} 回合</div>
   {{ r.curve_svg|safe }}
 </div>
 {% endif %}
@@ -121,14 +121,14 @@ code { background:#f0e9da; border-radius:6px; padding:1px 6px; }
 {% endfor %}
 
 {% if r.agg.flags %}
-<div class="block"><h2>共性问题</h2>
+<div class="block"><h2>最常踩的坑</h2>
 <ul class="tops">{% for k, n in r.agg.flags %}<li>{{ k }} <b>×{{ n }}</b></li>{% endfor %}</ul>
-<div class="advice2">✗级=统计负期望形态, 直接砍; ⚠级=仓位降档+条件化; ✓级=复制。出手质量大于出手数量。</div></div>
+<div class="advice2">✗=历史上平均亏钱的买法, 直接砍掉; ⚠=有风险的操作, 仓位减半、加条件再做; ✓=有效的操作, 照做。做10笔对的不如做3笔稳的。</div></div>
 {% endif %}
 
 {% if r.agg.by_mode %}
-<div class="block"><h2>按打法分组</h2>
-<table class="agg"><tr><th>打法</th><th>回合</th><th>胜率</th><th>均值</th></tr>
+<div class="block"><h2>按买法分组</h2>
+<table class="agg"><tr><th>买法</th><th>笔数</th><th>赚钱比例</th><th>平均成绩</th></tr>
 {% for k, g in r.agg.by_mode.items() %}
 <tr><td>{{ k }}</td><td>{{ g.n }}</td><td class="{{ 'up' if g.rate > 50 else 'dn' }}">{{ '%.0f'|format(g.rate) }}%</td>
 <td class="{{ 'up' if g.avg > 0 else 'dn' }}">{{ '%+.2f'|format(g.avg) }}%</td></tr>
@@ -136,8 +136,8 @@ code { background:#f0e9da; border-radius:6px; padding:1px 6px; }
 {% endif %}
 
 {% if r.agg.by_env %}
-<div class="block"><h2>按入场日环境分组</h2>
-<table class="agg"><tr><th>环境</th><th>回合</th><th>胜率</th><th>均值</th></tr>
+<div class="block"><h2>按买入当天的市场情绪分组</h2>
+<table class="agg"><tr><th>当天情绪</th><th>笔数</th><th>赚钱比例</th><th>平均成绩</th></tr>
 {% for k, g in r.agg.by_env.items() %}
 <tr><td>{{ k }}</td><td>{{ g.n }}</td><td class="{{ 'up' if g.rate > 50 else 'dn' }}">{{ '%.0f'|format(g.rate) }}%</td>
 <td class="{{ 'up' if g.avg > 0 else 'dn' }}">{{ '%+.2f'|format(g.avg) }}%</td></tr>
@@ -145,35 +145,56 @@ code { background:#f0e9da; border-radius:6px; padding:1px 6px; }
 {% endif %}
 
 {% if r.agg.cf %}
-<div class="block"><h2>反事实改进清单<span style="font-weight:400;font-size:13px;color:#8a8375"> · 剔除该形态后, 总均值会变成多少</span></h2>
-<table class="agg"><tr><th>负期望形态</th><th>笔数</th><th>该形态均值</th><th>剔除后总均值</th><th>改进</th></tr>
+<div class="block"><h2>如果砍掉这种买法, 总成绩会变成多少<span style="font-weight:400;font-size:13px;color:#8a8375"> · 按"改进幅度"从大到小排, 最上面那个最该改</span></h2>
+<table class="agg"><tr><th>要砍掉的买法</th><th>笔数</th><th>这种买法的平均成绩</th><th>砍掉后总平均</th><th>成绩提升</th></tr>
 {% for c in r.agg.cf %}
 <tr><td>{{ c.rule }}</td><td>{{ c.n }}</td><td class="dn">{{ '%+.2f'|format(c.avg) }}%</td>
 <td class="up">{{ '%+.2f'|format(c.avg_after) }}%</td><td class="up">{{ '%+.2f'|format(c.delta) }}pp</td></tr>
 {% endfor %}</table>
-<div class="advice2">这张表就是"下次直接跳过什么"的依据: 改进幅度最大的形态排最前。统计倾向性参考, 不构成投资建议。</div></div>
+<div class="advice2">读法: 第一行"高开追 2笔 −1.8% → +2.3% (+3.1pp)"的意思是——你买"高开追"的两笔平均亏1.8%, 如果这两笔压根没做, 你的总平均会好3.1个百分点。最上面的买法, 就是拖你后腿最狠的习惯。</div></div>
 {% endif %}
 
 {% if r.agg.hold_matrix %}
 <div class="block"><h2>打法 × 持仓天数</h2>
-<table class="agg"><tr><th>打法</th><th>1日</th><th>2日</th><th>3日</th><th>4日+</th></tr>
+<table class="agg"><tr><th>买法</th><th>1天就走</th><th>拿2天</th><th>拿3天</th><th>拿4天+</th></tr>
 {% for mode, hb in r.agg.hold_matrix.items() %}
 <tr><td>{{ mode }}</td>
 {% for b in ('1日','2日','3日','4日+') %}<td>{{ hb.get(b, 0) or '—' }}</td>{% endfor %}</tr>
 {% endfor %}</table>
-<div class="advice2">超短线口径: 打板/高开追应当集中住1日(T+1兑现), 2日以上占比高说明"拿成中线"。</div></div>
+<div class="advice2">超短线一般1-3天了结: 打板/高开追更应该当天或次日就走。如果你多数回合落在"2日以上", 说明经常拿成中线——要么是套了不肯走, 要么是打法变了, 都要回头检查。</div></div>
 {% endif %}
 
 {% if r.agg.profile %}
 {% set p = r.agg.profile %}
 <div class="block"><h2>交易行为画像<span style="font-weight:400;font-size:13px;color:#8a8375"> · {{ p.n }}个平仓回合</span></h2>
 <ul class="tops">
-  <li>出手时段: {% for k, n in p.times %}{{ k }} ×{{ n }}{% if not loop.last %} · {% endif %}{% endfor %}</li>
+  <li>习惯的出手时间: {% for k, n in p.times %}{{ k }} ×{{ n }}{% if not loop.last %} · {% endif %}{% endfor %}</li>
   <li>平均持仓 {{ p.avg_hold if p.avg_hold is not none else '—' }} 个交易日 · 高位落袋率 {{ '%.0f'|format(p.pocket / p.n * 100) }}% · 卖飞 {{ p.sellfly }} 次 · 割地板 {{ p.floor }} 次</li>
-  <li>板位偏好: {% for k, n in p.boards %}{{ k }} ×{{ n }}{% if not loop.last %} · {% endif %}{% endfor %}</li>
-  {% if p.excess is not none %}<li>平均超额(对上证) <b class="{{ 'up' if p.excess > 0 else 'dn' }}">{{ '%+.2f'|format(p.excess) }}pp</b> —— 正=跑赢大盘, 负=不如空仓买指数</li>{% endif %}
+  <li>买的都是什么位置: {% for k, n in p.boards %}{{ k }} ×{{ n }}{% if not loop.last %} · {% endif %}{% endfor %}</li>
+  {% if p.excess is not none %}<li>平均比大盘多赚(超额) <b class="{{ 'up' if p.excess > 0 else 'dn' }}">{{ '%+.2f'|format(p.excess) }}pp</b> —— 正数=真本事(跑赢大盘); 负数=这段时间不如直接买指数基金</li>{% endif %}
 </ul></div>
 {% endif %}
+
+<div class="block"><h2>名词速查</h2>
+<details style="font-size:13.5px;color:#3d3833">
+<summary style="cursor:pointer;color:#9a7b2d;font-weight:700">看不懂的词, 点开这里</summary>
+<table class="agg">
+<tr><td><b>打板</b></td><td>在涨停价上排队买, 赌它封住不炸+明天有人更高价接</td></tr>
+<tr><td><b>20cm / 10cm</b></td><td>涨停幅度: 创业板/科创板股票一天最多涨20%, 主板10%</td></tr>
+<tr><td><b>高开追</b></td><td>开盘已经涨了不少(≥5%)还追进去买</td></tr>
+<tr><td><b>低吸/水下</b></td><td>趁股价在跌或绿盘时买入</td></tr>
+<tr><td><b>半路</b></td><td>既没打板也不算低位, 盘中涨到一半时买的</td></tr>
+<tr><td><b>龙头确认</b></td><td>这个题材之前板过的核心票, 今天题材又有票涨停——低位票确认题材没死之后, 买回高位核心</td></tr>
+<tr><td><b>首板 / 连板</b></td><td>第一次涨停 / 连续多天涨停(2板=连着两天涨停)</td></tr>
+<tr><td><b>尾盘板</b></td><td>临近收盘(14:00后)才封住的涨停, 次日常回落</td></tr>
+<tr><td><b>卖飞</b></td><td>卖了之后它继续涨/封板, 少赚了</td></tr>
+<tr><td><b>割在地板</b></td><td>卖在全天最低点附近, 通常是不忍了才割, 割完就反弹</td></tr>
+<tr><td><b>冰点日</b></td><td>全市场涨停家数≤53只的日子, 情绪最冷, 追票效果最差</td></tr>
+<tr><td><b>环境 冷/温/热</b></td><td>按当日涨停家数分的市场情绪档位: ≤53只=冷, ≥74只=热</td></tr>
+<tr><td><b>超额收益</b></td><td>你比同期大盘多赚/少赚的部分。+5%但大盘+6%=其实跑输了</td></tr>
+<tr><td><b>反事实</b></td><td>"如果你从没做过某种操作"的假设计算, 用来找出拖后腿的习惯</td></tr>
+<tr><td><b>回合</b></td><td>一次买入+对应卖出的完整来回(自动配对)</td></tr>
+</table></details></div>
 
 <div class="block"><h2>口径说明</h2>
 <div style="font-size:13px;color:#6f6962">

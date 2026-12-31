@@ -263,6 +263,30 @@ class MarketContext:
             cur += datetime.timedelta(days=1)
         return days
 
+    # ---------------- 涨停池(近N日回顾) ----------------
+
+    def in_pool_recent(self, code, day, lookback=10):
+        """近lookback个自然日(含当日)内, 该股是否进过涨停池 → (最近一次日期, boards) 或 None。
+        用于"题材核心"判定: 10日内板过=题材主升的活跃核心, 而非低位新面孔。"""
+        import datetime as _dt
+        cur = _dt.datetime.strptime(day, '%Y%m%d') - _dt.timedelta(days=lookback)
+        end = _dt.datetime.strptime(day, '%Y%m%d')
+        d = cur
+        days = []
+        while d <= end:
+            if d.weekday() < 5:
+                days.append(d.strftime('%Y%m%d'))
+            d += _dt.timedelta(days=1)
+        best = None
+        for dd in sorted(days):
+            if dd == day:
+                continue
+            pool = self.zt_pool(dd)
+            hit = (pool or {}).get(code)
+            if hit:
+                best = (dd, hit.get('boards', 1))
+        return best
+
     # ---------------- 指数基准(超额收益) ----------------
 
     def index_pct(self, d1, d2):
