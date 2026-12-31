@@ -25,7 +25,7 @@ def main():
     open(a.out, 'w', encoding='utf-8').write(html)
     agg = result['agg'].get('total') or {}
     print('%s → %d回合 %d未平仓 | 胜率%.0f%% 均值%+.2f%%' % (
-        result['range'], agg.get('n', 0), len([i for i in result['items'] if i['type'] == 'open']),
+        result['range'], agg.get('n', 0), len([i for i in result['rounds'] if i['type'] == 'open']),
         agg.get('rate', 0), agg.get('avg', 0)))
     print('报告:', os.path.abspath(a.out))
 
