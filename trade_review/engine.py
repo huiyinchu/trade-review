@@ -33,7 +33,9 @@ def review_round(r, ctx: MarketContext, open_mode=False):
     sd = r.get('sell_date')
     day = ctx.day_ctx(bd)
     bar = ctx.stock_day(code, bd, bd, sd or bd)
-    meta = {'mode': '未知', 'env': '', 'theme': '', 'boards': '', 'degraded': day.get('degraded')}
+    meta = {'mode': '未知', 'env': '', 'theme': '', 'boards': '',
+            'env3': day.get('env3') or '', 'zt_n': day.get('zt_n'),
+            'degraded': day.get('degraded')}
     pool = day.get('pool') or {}
     in_pool = pool.get(code)
     if in_pool:
