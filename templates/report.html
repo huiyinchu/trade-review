@@ -47,6 +47,8 @@ code { background:#f0e9da; border-radius:6px; padding:1px 6px; }
 .pos.lead { background:rgba(30,132,73,.12); color:#1e8449; }
 .export { display:block; margin:0 auto 8px; background:#fff; color:#9a7b2d; border:2px solid #d4af37; border-radius:12px; padding:10px 34px; font-size:15px; font-weight:800; cursor:pointer; max-width:900px; width:100%; }
 .export:hover { background:#fdf9ef; }
+.btnrow { max-width:900px; margin:0 auto 8px; display:flex; gap:10px; }
+.btnrow .export { margin:0; }
 #payload { display:none; }
 </style>
 </head>
@@ -76,7 +78,10 @@ code { background:#f0e9da; border-radius:6px; padding:1px 6px; }
 </div>
 {% endif %}
 
+<div class="btnrow">
 <button class="export" onclick="export_md()">导出交易日志 (.md)</button>
+<button class="export" onclick="export_html()">保存评审报告 (.html)</button>
+</div>
 
 {% for it in r.rounds %}
 {% set rd = it.round %}{% set m = it.meta %}
@@ -166,6 +171,19 @@ code { background:#f0e9da; border-radius:6px; padding:1px 6px; }
 <div class="disc">交割单复盘评审 · 本地处理, 数据不出本机{% if now %} · {{ now }}{% endif %}</div>
 <span id="payload">{{ r.export_json }}</span>
 <script>
+function export_html() {
+  // 克隆当前页面: 去掉两个导出按钮本身, 内联保存为独立可打开的报告文件
+  const doc = document.documentElement.cloneNode(true);
+  doc.querySelectorAll('.btnrow').forEach(el => el.remove());
+  const d = new Date();
+  const pad = n => String(n).padStart(2, '0');
+  const blob = new Blob(['<!DOCTYPE html>\n' + doc.outerHTML], {type: 'text/html'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `交易复盘评审报告_${d.getFullYear()}${pad(d.getMonth()+1)}${pad(d.getDate())}.html`;
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
 function export_md() {
   const p = JSON.parse(document.getElementById('payload').textContent);
   let md = ['# 交易复盘评审 · ' + (p.range || ''), ''];
