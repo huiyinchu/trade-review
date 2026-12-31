@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>A股短线交割单复盘评审</title>
+<style>
+* { margin:0; padding:0; box-sizing:border-box; }
+body { background:#f7f1e3; color:#2b2724; font:16px/1.6 -apple-system,"PingFang SC","Microsoft YaHei",sans-serif;
+       min-height:100vh; display:flex; flex-direction:column; align-items:center; padding:6vh 5vw 8vh; }
+h1 { color:#9a7b2d; font-size:34px; letter-spacing:2px; }
+.tagline { color:#8a8375; margin:10px 0 34px; font-size:15px; }
+.drop { width:100%; max-width:680px; background:#fff; border:3px dashed #d4af37; border-radius:20px;
+        padding:54px 30px; text-align:center; cursor:pointer; transition:all .15s; }
+.drop:hover, .drop.on { background:#fdf9ef; border-color:#b8860b; }
+.drop .big { font-size:22px; font-weight:800; color:#9a7b2d; }
+.drop .sub { color:#8a8375; font-size:14px; margin-top:8px; }
+.drop input { display:none; }
+.fmt { width:100%; max-width:680px; margin-top:26px; background:#fff; border-radius:16px;
+       border-top:5px solid #d4af37; padding:20px 26px; box-shadow:0 3px 12px rgba(90,70,30,.06); }
+.fmt h3 { color:#9a7b2d; font-size:16px; margin-bottom:8px; }
+.fmt li { margin:4px 0 4px 20px; font-size:14px; color:#5a544c; }
+.privacy { width:100%; max-width:680px; margin-top:18px; background:#eef5ee; border-radius:12px;
+           padding:14px 20px; font-size:14px; color:#1e6b41; }
+.err { width:100%; max-width:680px; margin-top:18px; background:#fdf0ee; color:#c0392b;
+       border-radius:12px; padding:14px 20px; font-size:14px; font-weight:700; }
+.disc { margin-top:auto; padding-top:34px; color:#a09a8e; font-size:12.5px; text-align:center; }
+.btn { margin-top:22px; background:#b8860b; color:#fff; border:none; border-radius:12px;
+       padding:13px 46px; font-size:17px; font-weight:800; cursor:pointer; }
+.btn:hover { background:#9a7b2d; }
+</style>
+</head>
+<body>
+<h1>交割单复盘评审</h1>
+<div class="tagline">上传券商交割单 → 自动配对买卖 → 结合当日盘面逐笔评审 · 全程本地处理</div>
+
+<form id="f" action="/upload" method="post" enctype="multipart/form-data">
+  <label class="drop" id="drop">
+    <div class="big">拖拽文件到这里, 或点击选择</div>
+    <div class="sub">支持 .csv / .xlsx(同花顺、东方财富、通达信交割单, 自动识别列)</div>
+    <input type="file" name="file" id="file" accept=".csv,.xlsx,.xls">
+  </label>
+  {% if error %}<div class="err">{{ error }}</div>{% endif %}
+  <button class="btn" type="submit">开始评审</button>
+</form>
+
+<div class="fmt">
+  <h3>评审内容</h3>
+  <ul>
+    <li>买卖自动配对(FIFO)成交易回合, 未平仓单独标注</li>
+    <li>每个回合结合<b>当日盘面</b>: 涨停家数 · 环境(冷/温/热) · 行业涨停排名 · 个股连板位置</li>
+    <li>入场规则: 打板 / 高开追入 / 深水低吸 / 尾盘板 / 冰点日 / 集合竞价单</li>
+    <li>出场规则: 卖飞 / 高位落袋 / 割地板 / 持仓周期</li>
+    <li>汇总: 胜率 / 均值 / 按打法分组 / 按环境分组 / 共性问题</li>
+  </ul>
+</div>
+
+<div class="privacy">🔒 隐私承诺: 交割单是敏感数据。本项目为纯本地 Web 应用(127.0.0.1),
+上传的文件在解析完成后<b>立即删除</b>, 任何数据都不会离开你的电脑。行情数据仅按股票代码向公开接口拉取日线, 与你的身份无关。</div>
+
+<div class="disc">评审为统计倾向性参考, 不构成投资建议 · 阈值可在 trade_review/config.py 按个人口径调整</div>
+
+<script>
+const drop = document.getElementById('drop');
+const input = document.getElementById('file');
+drop.addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('on'); });
+drop.addEventListener('dragleave', () => drop.classList.remove('on'));
+drop.addEventListener('drop', e => {
+  e.preventDefault(); drop.classList.remove('on');
+  if (e.dataTransfer.files.length) {
+    input.files = e.dataTransfer.files;
+    document.getElementById('f').submit();
+  }
+});
+input.addEventListener('change', () => document.getElementById('f').submit());
+</script>
+</body>
+</html>

@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>交易复盘评审报告</title>
+<style>
+* { margin:0; padding:0; box-sizing:border-box; }
+body { background:#f7f1e3; color:#2b2724; font:15px/1.55 -apple-system,"PingFang SC","Microsoft YaHei",sans-serif; padding:30px 4vw 60px; }
+h1 { text-align:center; color:#9a7b2d; font-size:30px; letter-spacing:2px; margin-bottom:6px; }
+.range { text-align:center; color:#8a8375; font-size:14px; margin-bottom:18px; }
+.chips { display:flex; flex-wrap:wrap; gap:12px; justify-content:center; margin-bottom:26px; }
+.chip { background:#fff; border-top:4px solid #d4af37; border-radius:14px; padding:10px 22px; text-align:center; box-shadow:0 3px 12px rgba(90,70,30,.06); }
+.chip i { display:block; font-style:normal; font-size:12px; color:#8a8375; }
+.chip b { font-size:24px; }
+.up { color:#c0392b; } .dn { color:#1e8449; } .flat { color:#3d3833; }
+.card { background:#fff; border-radius:16px; border-top:5px solid #d4af37; box-shadow:0 4px 14px rgba(90,70,30,.07); padding:18px 24px; margin-bottom:16px; max-width:900px; margin-left:auto; margin-right:auto; }
+.card.openc { border-top-color:#b8860b; background:#fffdf6; }
+.r1 { font-size:19px; font-weight:800; } .r1 code { font-weight:600; color:#8a8375; font-size:14px; margin-left:6px; }
+.r2 { color:#3d3833; margin-top:4px; font-size:14px; }
+.mode { background:rgba(184,134,11,.14); color:#9a7b2d; border-radius:8px; padding:2px 10px; font-weight:700; }
+.biz { color:#b8860b; font-size:12px; }
+.env { margin-top:8px; font-size:13.5px; color:#6f6962; background:#faf6ec; border-radius:10px; padding:7px 12px; }
+.v-✓ { color:#1e8449; margin-top:7px; font-size:14px; }
+.v-✗ { color:#c0392b; margin-top:7px; font-size:14px; }
+.v-⚠ { color:#b8860b; margin-top:7px; font-size:14px; }
+.v-n { color:#5a544c; margin-top:7px; font-size:13.5px; }
+.ref { color:#a09a8e; font-size:11.5px; }
+.advice { margin-top:10px; background:#f4ecdd; border-radius:10px; padding:9px 14px; font-size:14px; color:#7a5d1e; }
+.block { background:#fff; border-radius:16px; border-top:5px solid #d4af37; padding:18px 24px; margin:22px auto 16px; max-width:900px; }
+.block h2 { color:#9a7b2d; font-size:20px; margin-bottom:10px; }
+.tops { padding-left:20px; } .tops li { margin:4px 0; }
+table.agg { width:100%; border-collapse:collapse; margin-top:6px; }
+table.agg th { text-align:left; color:#8a8375; font-size:13px; padding:6px 4px; border-bottom:2px solid #f0e9da; }
+table.agg td { padding:8px 4px; border-bottom:1px solid #f0e9da; font-weight:600; }
+.advice2 { margin-top:12px; background:#f4ecdd; border-radius:10px; padding:10px 14px; color:#7a5d1e; }
+code { background:#f0e9da; border-radius:6px; padding:1px 6px; }
+.disc { max-width:900px; margin:26px auto 0; color:#a09a8e; font-size:12.5px; text-align:center; }
+</style>
+</head>
+<body>
+<h1>交易复盘评审报告</h1>
+<div class="range">{{ r.range }}{% if r.coverage.zt_days_fail %} · 盘面数据缺失: {{ r.coverage.zt_days_fail|join(',') }}(环境类规则未评){% endif %}</div>
+
+{% set t = r.agg.total %}
+{% if t %}
+<div class="chips">
+  <div class="chip"><i>平仓回合</i><b>{{ t.n }}</b></div>
+  <div class="chip"><i>胜率</i><b class="{{ 'up' if t.rate > 50 else ('dn' if t.rate < 50 else 'flat') }}">{{ '%.0f'|format(t.rate) }}%</b></div>
+  <div class="chip"><i>均值</i><b class="{{ 'up' if t.avg > 0 else 'dn' }}">{{ '%+.2f'|format(t.avg) }}%</b></div>
+  <div class="chip"><i>中位</i><b class="{{ 'up' if t.mid > 0 else 'dn' }}">{{ '%+.2f'|format(t.mid) }}%</b></div>
+  <div class="chip"><i>最好</i><b class="up">{{ '%+.1f'|format(t.best) }}%</b></div>
+  <div class="chip"><i>最差</i><b class="dn">{{ '%+.1f'|format(t.worst) }}%</b></div>
+</div>
+{% endif %}
+
+{% for it in r.rounds %}
+{% set rd = it.round %}{% set m = it.meta %}
+<div class="card {{ 'openc' if it.type == 'open' }}">
+  <div class="r1">{{ rd.name or '?' }} <code>{{ rd.code }}</code>
+    {%- if m.boards %} · {{ m.boards }}{% endif %}
+    {%- if m.theme %} · 题材 {{ m.theme }}{% endif %}</div>
+  <div class="r2">
+    <span class="mode">{{ m.mode }}</span>
+    {% if rd.biz %}<span class="biz"> {{ rd.biz[:14] }}</span>{% endif %}
+    · {{ rd.buy_date[:4] }}-{{ rd.buy_date[4:6] }}-{{ rd.buy_date[6:] }}
+    {%- if it.type == 'open' %} → 未平仓{% else %} → {{ rd.sell_date[:4] }}-{{ rd.sell_date[4:6] }}-{{ rd.sell_date[6:] }}
+      {%- if m.hold is defined %} · 持{{ m.hold }}日{% endif %}{% endif %}
+    · 买{{ rd.buy_price }}{% if rd.sell_price %} 卖{{ rd.sell_price }}{% endif %}
+    {%- if m.pnl_pct is not none %} <b class="{{ 'up' if m.pnl_pct > 0 else ('dn' if m.pnl_pct < 0 else 'flat') }}">{{ '%+.2f'|format(m.pnl_pct) }}%</b>{% endif %}
+  </div>
+  <div class="env">{{ m.env_line }}</div>
+  {% for lv, txt, rule in it.verdicts %}
+  <div class="v-{{ 'n' if lv == '·' else lv }}">{{ lv }} {{ txt }}{% if rule %} <span class="ref">[{{ rule }}]</span>{% endif %}</div>
+  {% endfor %}
+  <div class="advice">{{ it.advice }}</div>
+</div>
+{% endfor %}
+
+{% if r.agg.flags %}
+<div class="block"><h2>共性问题</h2>
+<ul class="tops">{% for k, n in r.agg.flags %}<li>{{ k }} <b>×{{ n }}</b></li>{% endfor %}</ul>
+<div class="advice2">✗级=统计负期望形态, 直接砍; ⚠级=仓位降档+条件化; ✓级=复制。出手质量大于出手数量。</div></div>
+{% endif %}
+
+{% if r.agg.by_mode %}
+<div class="block"><h2>按打法分组</h2>
+<table class="agg"><tr><th>打法</th><th>回合</th><th>胜率</th><th>均值</th></tr>
+{% for k, g in r.agg.by_mode.items() %}
+<tr><td>{{ k }}</td><td>{{ g.n }}</td><td class="{{ 'up' if g.rate > 50 else 'dn' }}">{{ '%.0f'|format(g.rate) }}%</td>
+<td class="{{ 'up' if g.avg > 0 else 'dn' }}">{{ '%+.2f'|format(g.avg) }}%</td></tr>
+{% endfor %}</table></div>
+{% endif %}
+
+{% if r.agg.by_env %}
+<div class="block"><h2>按入场日环境分组</h2>
+<table class="agg"><tr><th>环境</th><th>回合</th><th>胜率</th><th>均值</th></tr>
+{% for k, g in r.agg.by_env.items() %}
+<tr><td>{{ k }}</td><td>{{ g.n }}</td><td class="{{ 'up' if g.rate > 50 else 'dn' }}">{{ '%.0f'|format(g.rate) }}%</td>
+<td class="{{ 'up' if g.avg > 0 else 'dn' }}">{{ '%+.2f'|format(g.avg) }}%</td></tr>
+{% endfor %}</table></div>
+{% endif %}
+
+<div class="block"><h2>口径说明</h2>
+<div style="font-size:13px;color:#6f6962">
+盘面上下文(涨停家数/环境/行业排名/首停时间)来自公开行情接口(akshare 东财涨停池, 缺失时自动降级并在卡片标注)。
+规则阈值均为经验统计倾向, 可在 <code>trade_review/config.py</code> 修改。
+本工具输出为复盘参考, <b>不构成投资建议</b>。</div></div>
+<div class="disc">交割单复盘评审 · 本地处理, 数据不出本机{% if now %} · {{ now }}{% endif %}</div>
+</body>
+</html>
