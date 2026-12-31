@@ -49,6 +49,17 @@ code { background:#f0e9da; border-radius:6px; padding:1px 6px; }
 .export:hover { background:#fdf9ef; }
 .btnrow { max-width:900px; margin:0 auto 8px; display:flex; gap:10px; }
 .btnrow .export { margin:0; }
+@media print {
+  body { background:#fff; padding:10px 0; }
+  .btnrow, .topnav, .advice2 { display:none; }   /* 按钮行/返回链接不进PDF */
+  .card, .block, .curvebox { box-shadow:none; border:1px solid #e5dcc6;
+                             break-inside:avoid; page-break-inside:avoid; }
+  .chip { box-shadow:none; border:1px solid #e5dcc6; }
+  h1 { font-size:24px; }
+  /* 打印必须显式声明, 否则浏览器默认剥掉背景色 */
+  .card, .block, .chip, .curvebox, .env, .advice, .mode, .pos { -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+  #payload { display:none !important; }
+}
 #payload { display:none; }
 </style>
 </head>
@@ -81,6 +92,7 @@ code { background:#f0e9da; border-radius:6px; padding:1px 6px; }
 <div class="btnrow">
 <button class="export" onclick="export_md()">导出交易日志 (.md)</button>
 <button class="export" onclick="export_html()">保存评审报告 (.html)</button>
+<button class="export" onclick="window.print()">存为 PDF (打印)</button>
 </div>
 
 {% for it in r.rounds %}
